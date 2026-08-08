@@ -10,6 +10,17 @@ export function shuffle<T>(arr: T[]): T[] {
   return copy;
 }
 
+export type PickDinnersOptions = {
+  /** Never pick these unless the catalog would otherwise leave a slot empty. */
+  hardAvoidIds?: Set<string>;
+  /** Recipe ids previously served — unused candidates get a score bonus. */
+  servedIds?: Set<string>;
+  /** Prior unlocked slot recipe ids; used with minUnlockedChanges. */
+  previousUnlockedIds?: string[];
+  /** Require at least this many unlocked slots to change when alternatives exist. */
+  minUnlockedChanges?: number;
+};
+
 /**
  * Sort by score (lower better), then shuffle within equal-score ties so
  * regenerate is not deterministic when the catalog is mostly 3/3.
@@ -19,7 +30,8 @@ function rankDinners(
   preferences: WeekPreferences,
   avoidIds: Set<string>,
   monthIndex: number | undefined,
-  pickedSoFar: Dinner[]
+  pickedSoFar: Dinner[],
+  servedIds?: Set<string>
 ): Dinner[] {
   const scored = dinners.map((dinner) => ({
     dinner,
@@ -28,7 +40,8 @@ function rankDinners(
       preferences,
       avoidIds,
       monthIndex,
-      pickedSoFar
+      pickedSoFar,
+      servedIds
     ),
   }));
   scored.sort(
@@ -54,6 +67,86 @@ function dinnersFromIds(allDinners: Dinner[], ids: string[]): Dinner[] {
     .filter((dinner): dinner is Dinner => Boolean(dinner));
 }
 
+function chooseDinner(
+  ranked: Dinner[],
+  usedProteins: Set<string>
+): Dinner | undefined {
+  return ranked.find((d) => !usedProteins.has(d.protein)) ?? ranked[0];
+}
+
+function ensureMinUnlockedChanges(
+  result: string[],
+  locked: (string | null)[],
+  allDinners: Dinner[],
+  maxCookMinutes: number,
+  avoidIds: Set<string>,
+  preferences: WeekPreferences,
+  monthIndex: number | undefined,
+  opts: PickDinnersOptions
+): void {
+  const previous = opts.previousUnlockedIds;
+  const minChanges = opts.minUnlockedChanges ?? 0;
+  if (!previous || minChanges <= 0) return;
+
+  const unlockedIndexes = result
+    .map((_, index) => index)
+    .filter((index) => !locked[index]);
+  if (unlockedIndexes.length === 0) return;
+
+  const hardAvoid = opts.hardAvoidIds ?? new Set<string>();
+  const withinTime = allDinners.filter((d) => d.cookMinutes <= maxCookMinutes);
+
+  const changedCount = () =>
+    unlockedIndexes.filter((index) => {
+      const prev = previous[index];
+      return prev && result[index] && result[index] !== prev;
+    }).length;
+
+  let needed = Math.min(minChanges, unlockedIndexes.length) - changedCount();
+  if (needed <= 0) return;
+
+  for (const index of unlockedIndexes) {
+    if (needed <= 0) break;
+    const prev = previous[index];
+    if (!prev || result[index] !== prev) continue;
+
+    const usedIds = new Set(result.filter(Boolean));
+    usedIds.delete(result[index]);
+    const usedProteins = new Set(
+      dinnersFromIds(allDinners, result.filter((_, i) => i !== index && Boolean(result[i]))).map(
+        (d) => d.protein
+      )
+    );
+    const pickedSoFar = dinnersFromIds(
+      allDinners,
+      result.map((id, i) => (i === index ? "" : id))
+    );
+
+    const candidates = rankDinners(
+      withinTime.filter(
+        (d) => !usedIds.has(d.id) && !hardAvoid.has(d.id) && d.id !== prev
+      ),
+      preferences,
+      avoidIds,
+      monthIndex,
+      pickedSoFar,
+      opts.servedIds
+    );
+    const lastResort = rankDinners(
+      withinTime.filter((d) => !usedIds.has(d.id) && d.id !== prev),
+      preferences,
+      avoidIds,
+      monthIndex,
+      pickedSoFar,
+      opts.servedIds
+    );
+    const replacement = chooseDinner(candidates, usedProteins) ?? chooseDinner(lastResort, usedProteins);
+    if (!replacement) continue;
+    result[index] = replacement.id;
+    needed -= 1;
+  }
+}
+
 export function pickDinners(
   allDinners: Dinner[],
   count: number,
@@ -62,11 +155,13 @@ export function pickDinners(
   locked: (string | null)[],
   preferences: WeekPreferences = { cookEffortTarget: 3, noveltyTarget: 3 },
   priorityIds: string[] = [],
-  monthIndex?: number
+  monthIndex?: number,
+  opts: PickDinnersOptions = {}
 ): string[] {
   const result: string[] = locked.slice(0, count).map((id) => id ?? "");
   while (result.length < count) result.push("");
 
+  const hardAvoid = opts.hardAvoidIds ?? new Set<string>();
   const usedProteins = new Set<string>();
   const usedIds = new Set<string>();
   for (const id of result) {
@@ -99,25 +194,38 @@ export function pickDinners(
 
     const pickedSoFar = dinnersFromIds(allDinners, result);
     const fresh = rankDinners(
-      withinTime.filter((d) => !avoidIds.has(d.id) && !usedIds.has(d.id)),
+      withinTime.filter(
+        (d) => !avoidIds.has(d.id) && !usedIds.has(d.id) && !hardAvoid.has(d.id)
+      ),
       preferences,
       avoidIds,
       monthIndex,
-      pickedSoFar
+      pickedSoFar,
+      opts.servedIds
     );
-    const fallback = rankDinners(
+    // Soft-avoid fallback: allow recent meals, but still skip hard-avoided currents.
+    const softFallback = rankDinners(
+      withinTime.filter((d) => !usedIds.has(d.id) && !hardAvoid.has(d.id)),
+      preferences,
+      avoidIds,
+      monthIndex,
+      pickedSoFar,
+      opts.servedIds
+    );
+    // Last resort only when hard-avoid would leave the slot empty.
+    const lastResort = rankDinners(
       withinTime.filter((d) => !usedIds.has(d.id)),
       preferences,
       avoidIds,
       monthIndex,
-      pickedSoFar
+      pickedSoFar,
+      opts.servedIds
     );
 
     const choice =
-      fresh.find((d) => !usedProteins.has(d.protein)) ??
-      fresh[0] ??
-      fallback.find((d) => !usedProteins.has(d.protein)) ??
-      fallback[0];
+      chooseDinner(fresh, usedProteins) ??
+      chooseDinner(softFallback, usedProteins) ??
+      chooseDinner(lastResort, usedProteins);
 
     if (!choice) continue;
 
@@ -125,6 +233,17 @@ export function pickDinners(
     usedProteins.add(choice.protein);
     usedIds.add(choice.id);
   }
+
+  ensureMinUnlockedChanges(
+    result,
+    locked,
+    allDinners,
+    maxCookMinutes,
+    avoidIds,
+    preferences,
+    monthIndex,
+    opts
+  );
 
   return result;
 }

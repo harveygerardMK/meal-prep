@@ -166,6 +166,112 @@ describe("pickDinners", () => {
     expect(second).not.toEqual(first);
   });
 
+  it("hard-avoids current ids when fallback would otherwise reshuffle them", () => {
+    vi.spyOn(Math, "random").mockReturnValue(0);
+    const tiny: Dinner[] = [
+      {
+        id: "current-a",
+        name: "Current A",
+        protein: "chicken",
+        cookMinutes: 20,
+        tags: [],
+        ingredients: [],
+        effortScore: 3,
+        noveltyScore: 3,
+      },
+      {
+        id: "current-b",
+        name: "Current B",
+        protein: "beef",
+        cookMinutes: 20,
+        tags: [],
+        ingredients: [],
+        effortScore: 3,
+        noveltyScore: 3,
+      },
+      {
+        id: "alt-a",
+        name: "Alt A",
+        protein: "pork",
+        cookMinutes: 20,
+        tags: [],
+        ingredients: [],
+        effortScore: 3,
+        noveltyScore: 3,
+      },
+      {
+        id: "alt-b",
+        name: "Alt B",
+        protein: "fish",
+        cookMinutes: 20,
+        tags: [],
+        ingredients: [],
+        effortScore: 3,
+        noveltyScore: 3,
+      },
+    ];
+    // Everything is soft-avoided (recent history), so pick falls back.
+    // Hard-avoid should still prefer the alts over the current unlocked meals.
+    const softAvoid = new Set(["current-a", "current-b", "alt-a", "alt-b"]);
+    const result = pickDinners(
+      tiny,
+      2,
+      40,
+      softAvoid,
+      [null, null],
+      { cookEffortTarget: 3, noveltyTarget: 3 },
+      [],
+      undefined,
+      { hardAvoidIds: new Set(["current-a", "current-b"]) }
+    );
+    expect(result).toEqual(expect.arrayContaining(["alt-a", "alt-b"]));
+    expect(result).not.toContain("current-a");
+    expect(result).not.toContain("current-b");
+  });
+
+  it("changes at least two unlocked dinners when alternatives exist", () => {
+    vi.spyOn(Math, "random").mockReturnValue(0);
+    const catalog: Dinner[] = [
+      ...dinners.filter((d) => d.id !== "slow-roast"),
+      {
+        id: "fish-a",
+        name: "Fish A",
+        protein: "fish",
+        cookMinutes: 20,
+        tags: [],
+        ingredients: [],
+      },
+      {
+        id: "veg-a",
+        name: "Veg A",
+        protein: "vegetarian",
+        cookMinutes: 25,
+        tags: [],
+        ingredients: [],
+      },
+    ];
+    // With Math.random pinned, the natural pick is beef-a then chicken-a.
+    // Min-change must force replacements away from that previous week.
+    const previous = ["beef-a", "chicken-a"];
+    const result = pickDinners(
+      catalog,
+      2,
+      40,
+      new Set(),
+      [null, null],
+      { cookEffortTarget: 3, noveltyTarget: 3 },
+      [],
+      undefined,
+      {
+        previousUnlockedIds: previous,
+        minUnlockedChanges: 2,
+      }
+    );
+    const changed = result.filter((id, i) => id !== previous[i]).length;
+    expect(changed).toBeGreaterThanOrEqual(2);
+    expect(result).not.toEqual(previous);
+  });
+
   it("prefers a different protein and tags over another chicken clone for slot 2", () => {
     vi.spyOn(Math, "random").mockReturnValue(0);
     const catalog: Dinner[] = [

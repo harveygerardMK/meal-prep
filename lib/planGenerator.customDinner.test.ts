@@ -34,6 +34,7 @@ import {
 } from "./dataStore";
 import {
   recentDinnerIds,
+  servedDinnerIds,
   regenerateCurrentPlan,
   setCustomDinnerForCurrentWeek,
 } from "./planGenerator";
@@ -139,6 +140,40 @@ describe("recentDinnerIds", () => {
     expect(ids.has("chicken-a")).toBe(true);
     expect(ids.has("custom:abc")).toBe(false);
     expect(ids.size).toBe(1);
+  });
+});
+
+describe("servedDinnerIds", () => {
+  it("collects recipe ids across all history weeks", () => {
+    const history: History = {
+      weeks: [
+        {
+          weekOf: "2026-06-29",
+          dinners: [{ type: "recipe", recipeId: "old-dinner" }],
+          girlLunch: "girl-lunch-1",
+          boyLunch: "boy-lunch-1",
+          locks: { dinners: [null], girlLunch: null, boyLunch: null },
+        },
+        {
+          weekOf: "2026-07-06",
+          dinners: [
+            { type: "recipe", recipeId: "chicken-a" },
+            {
+              type: "custom",
+              custom: { id: "custom:abc", name: "Leftovers", ingredients: [] },
+            },
+          ],
+          girlLunch: "girl-lunch-1",
+          boyLunch: "boy-lunch-1",
+          locks: { dinners: [null, null], girlLunch: null, boyLunch: null },
+        },
+      ],
+    };
+
+    const ids = servedDinnerIds(history);
+    expect(ids.has("old-dinner")).toBe(true);
+    expect(ids.has("chicken-a")).toBe(true);
+    expect(ids.has("custom:abc")).toBe(false);
   });
 });
 

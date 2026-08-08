@@ -89,6 +89,17 @@ export function recentDinnerIds(
   return ids;
 }
 
+/** All recipe dinner ids ever planned — used to prefer never-served meals on regenerate. */
+export function servedDinnerIds(history: History): Set<string> {
+  const ids = new Set<string>();
+  for (const week of history.weeks) {
+    for (const slot of week.dinners) {
+      if (slot.type === "recipe") ids.add(slot.recipeId);
+    }
+  }
+  return ids;
+}
+
 function recentLunchIds(
   history: History,
   weekOf: string,
@@ -163,12 +174,17 @@ async function buildPlan(
   const avoidGirl = recentLunchIds(history, weekOf, settings.noRepeatWeeks, "girlLunch");
   const avoidBoy = recentLunchIds(history, weekOf, settings.noRepeatWeeks, "boyLunch");
 
-  // On regenerate, prefer not re-picking the unlocked meals already on this week.
+  // On regenerate, hard-avoid unlocked meals already on this week (fallback only if needed).
   const existingWeek = history.weeks.find((w) => w.weekOf === weekOf);
+  const hardAvoidDinners = new Set<string>();
+  const previousUnlockedIds: string[] = [];
   if (opts?.avoidCurrentUnlocked && existingWeek) {
     existingWeek.dinners.forEach((slot, index) => {
+      previousUnlockedIds[index] = "";
       if (slot.type === "recipe" && !locks.dinners[index]) {
         avoidDinners.add(slot.recipeId);
+        hardAvoidDinners.add(slot.recipeId);
+        previousUnlockedIds[index] = slot.recipeId;
       }
     });
     if (!locks.girlLunch) avoidGirl.add(existingWeek.girlLunch);
@@ -198,15 +214,32 @@ async function buildPlan(
 
   // Week dates are interpreted at local noon, matching the household's local calendar.
   const monthIndex = new Date(`${weekOf}T12:00:00`).getMonth();
+  const unlockedDinnerCount = dinnerLocks.filter((id) => id == null).length;
+  // Boost novelty for picking only — persisted plan prefs stay as the user set them.
+  const pickPreferences =
+    opts?.avoidCurrentUnlocked
+      ? {
+          ...preferences,
+          noveltyTarget: Math.min(5, preferences.noveltyTarget + 1),
+        }
+      : preferences;
   const dinnerIds = pickDinners(
     recipes.dinners,
     settings.dinnersPerWeek,
     settings.maxCookMinutes,
     avoidDinners,
     dinnerLocks,
-    preferences,
+    pickPreferences,
     queuedRecipeIds,
-    monthIndex
+    monthIndex,
+    opts?.avoidCurrentUnlocked
+      ? {
+          hardAvoidIds: hardAvoidDinners,
+          servedIds: servedDinnerIds(history),
+          previousUnlockedIds,
+          minUnlockedChanges: Math.min(unlockedDinnerCount, 2),
+        }
+      : undefined
   );
   // A locked slot whose id still matches this week's existing custom slot keeps its
   // full custom data (name/ingredients/etc.); everything else resolves as a recipe id.

@@ -115,7 +115,8 @@ export function scoreDinnerCandidate(
   preferences: WeekPreferences,
   avoidIds: Set<string>,
   monthIndex?: number,
-  pickedSoFar: Dinner[] = []
+  pickedSoFar: Dinner[] = [],
+  servedIds?: Set<string>
 ): number {
   const effort = effectiveEffort(dinner);
   const novelty = effectiveNovelty(dinner);
@@ -127,11 +128,15 @@ export function scoreDinnerCandidate(
   const seasonalAdjustment =
     monthIndex === undefined ? 0 : seasonScoreAdjustment(dinner.seasonCategory, monthIndex);
   const diversityPenalty = withinWeekDiversityPenalty(dinner, pickedSoFar);
+  // Prefer never-served dinners when history is provided (regenerate variety).
+  const underuseBonus =
+    servedIds && servedIds.size > 0 && !servedIds.has(dinner.id) ? -1.5 : 0;
   return (
     effortDistance +
     noveltyDistance +
     recentPenalty +
     seasonalAdjustment +
-    diversityPenalty
+    diversityPenalty +
+    underuseBonus
   );
 }

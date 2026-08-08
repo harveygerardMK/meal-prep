@@ -63,6 +63,18 @@ describe("scoreDinnerCandidate", () => {
     );
   });
 
+  it("prefers never-served dinners over otherwise identical served ones", () => {
+    const prefs = { cookEffortTarget: 3, noveltyTarget: 3 };
+    const fresh = dinner({ id: "never", effortScore: 3, noveltyScore: 3 });
+    const familiar = dinner({ id: "served", effortScore: 3, noveltyScore: 3 });
+    const servedIds = new Set(["served"]);
+    expect(
+      scoreDinnerCandidate(fresh, prefs, new Set(), undefined, [], servedIds)
+    ).toBeLessThan(
+      scoreDinnerCandidate(familiar, prefs, new Set(), undefined, [], servedIds)
+    );
+  });
+
   it("penalizes candidates that share protein/tags/name tokens with the week so far", () => {
     const prefs = { cookEffortTarget: 3, noveltyTarget: 3 };
     const chickenSoup = dinner({

@@ -14,7 +14,12 @@ import {
   weekdayShort,
 } from "@/lib/week";
 
-type PlanResponse = { plan: ResolvedWeekPlan; groceryList: GrocerySection[] };
+type PlanResponse = {
+  plan: ResolvedWeekPlan;
+  groceryList: GrocerySection[];
+  aiDinnerName?: string;
+  aiDinnerFailed?: boolean;
+};
 
 export default function Home() {
   const [data, setData] = useState<PlanResponse | null>(null);
@@ -130,10 +135,18 @@ export default function Home() {
       const lunchesChanged =
         next.plan.girlLunch.id !== beforeGirl ||
         next.plan.boyLunch.id !== beforeBoy;
-      if (typeof json.aiDinnerName === "string" && json.aiDinnerName) {
-        setStatus(`Plan updated — added AI suggestion: ${json.aiDinnerName}.`);
+      if (typeof next.aiDinnerName === "string" && next.aiDinnerName) {
+        setStatus(`Plan updated — added AI suggestion: ${next.aiDinnerName}.`);
+      } else if (next.aiDinnerFailed && (dinnersChanged || lunchesChanged)) {
+        setStatus(
+          "Plan updated with different catalog meals, but AI suggestion was unavailable."
+        );
+      } else if (next.aiDinnerFailed) {
+        setStatus(
+          "AI suggestion was unavailable, and no different catalog meals fit your current settings."
+        );
       } else if (dinnersChanged || lunchesChanged) {
-        setStatus("Plan updated — unlocked meals were reshuffled.");
+        setStatus("Plan updated — unlocked meals were replaced with different options.");
       } else {
         setStatus(
           "No different meals fit your current settings. Try adjusting effort/originality or unlocking other days."
@@ -257,7 +270,7 @@ export default function Home() {
             disabled={busy}
             aria-busy={busy}
           >
-            {busy ? "Shuffling…" : "Regenerate"}
+            {busy ? "Updating…" : "Regenerate"}
           </Button>
         </div>
       </div>
@@ -286,12 +299,12 @@ export default function Home() {
           aria-describedby="regen-desc"
         >
           <h2 id="regen-title" className="font-serif text-lg font-semibold">
-            Reshuffle unlocked meals?
+            Replace unlocked meals?
           </h2>
           <p id="regen-desc" className="mt-2 text-sm text-muted">
             {willReshuffle.length === 0
               ? "Everything is Locked — regenerate will not change meals."
-              : `Will reshuffle: ${willReshuffle.join(", ")}.`}
+              : `Will replace: ${willReshuffle.join(", ")}. Tries one new AI dinner suggestion too.`}
           </p>
           <p className="mt-1 text-sm text-muted">
             Meals marked Locked stay as they are.
@@ -302,7 +315,7 @@ export default function Home() {
               onClick={regenerate}
               disabled={busy || willReshuffle.length === 0}
             >
-              Confirm reshuffle
+              Confirm regenerate
             </Button>
             <Button
               type="button"
