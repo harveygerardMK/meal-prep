@@ -3,8 +3,9 @@ import "server-only";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { parseJsonFromModel } from "./parseJson";
 
-// Non-fast llama-3.1-8b-instruct was deprecated 2026-05-30; -fast remains active.
-export const WORKERS_AI_TEXT_MODEL = "@cf/meta/llama-3.1-8b-instruct-fast" as const;
+// llama-3.1-8b-instruct was deprecated 2026-05-30. Use Cloudflare's recommended
+// replacement for instruction-following JSON tasks.
+export const WORKERS_AI_TEXT_MODEL = "@cf/zai-org/glm-4.7-flash" as const;
 
 export class AiUnavailableError extends Error {
   constructor(message = "Workers AI is not available") {

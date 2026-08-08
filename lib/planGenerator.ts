@@ -26,6 +26,7 @@ import {
 } from "./repositories/wildcardStateRepository";
 import { saveCatalogRecipe } from "./repositories/recipeRepository";
 import { inventDinnerForWeek } from "./ai/inventDinner";
+import { WORKERS_AI_TEXT_MODEL } from "./ai/workersAi";
 import type {
   CustomDinner,
   CustomDinnerInput,
@@ -495,7 +496,12 @@ export async function injectAiDinnerIntoPlan(
     return { plan: nextPlan, aiDinnerName: recipe.name };
   } catch (err) {
     const message = err instanceof Error ? err.message : "AI dinner invent failed";
-    return { plan, aiDinnerFailed: true, aiDinnerError: message };
+    return {
+      plan,
+      aiDinnerFailed: true,
+      // Include model id so production failures are diagnosable from the UI/API.
+      aiDinnerError: `${WORKERS_AI_TEXT_MODEL}: ${message}`,
+    };
   }
 }
 
