@@ -229,6 +229,49 @@ describe("pickDinners", () => {
     expect(result).not.toContain("current-b");
   });
 
+  it("excludes leftovers/meta meals when excludeMetaMeals is set", () => {
+    vi.spyOn(Math, "random").mockReturnValue(0);
+    const catalog: Dinner[] = [
+      {
+        id: "leftovers-night",
+        name: "Leftovers Night",
+        protein: "varies",
+        cookMinutes: 5,
+        tags: ["no-cook", "low-effort", "leftovers"],
+        ingredients: [],
+      },
+      {
+        id: "chicken-a",
+        name: "Chicken A",
+        protein: "chicken",
+        cookMinutes: 20,
+        tags: [],
+        ingredients: ["1 lb chicken"],
+      },
+      {
+        id: "beef-a",
+        name: "Beef A",
+        protein: "beef",
+        cookMinutes: 25,
+        tags: [],
+        ingredients: ["1 lb beef"],
+      },
+    ];
+    const result = pickDinners(
+      catalog,
+      2,
+      40,
+      new Set(),
+      [null, null],
+      { cookEffortTarget: 3, noveltyTarget: 3 },
+      [],
+      undefined,
+      { excludeMetaMeals: true }
+    );
+    expect(result).not.toContain("leftovers-night");
+    expect(result).toEqual(expect.arrayContaining(["chicken-a", "beef-a"]));
+  });
+
   it("changes at least two unlocked dinners when alternatives exist", () => {
     vi.spyOn(Math, "random").mockReturnValue(0);
     const catalog: Dinner[] = [

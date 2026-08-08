@@ -19,7 +19,17 @@ export type PickDinnersOptions = {
   previousUnlockedIds?: string[];
   /** Require at least this many unlocked slots to change when alternatives exist. */
   minUnlockedChanges?: number;
+  /** Skip leftovers/meta placeholder meals when fresher recipes remain. */
+  excludeMetaMeals?: boolean;
 };
+
+function isMetaDinner(dinner: Dinner): boolean {
+  const tags = new Set((dinner.tags ?? []).map((tag) => tag.toLowerCase()));
+  if (tags.has("leftovers")) return true;
+  if (dinner.id === "leftovers-night") return true;
+  if ((dinner.ingredients?.length ?? 0) === 0 && tags.has("no-cook")) return true;
+  return false;
+}
 
 /**
  * Sort by score (lower better), then shuffle within equal-score ties so
@@ -188,13 +198,19 @@ export function pickDinners(
   }
 
   const withinTime = allDinners.filter((d) => d.cookMinutes <= maxCookMinutes);
+  const pool =
+    opts.excludeMetaMeals === true
+      ? withinTime.filter((d) => !isMetaDinner(d))
+      : withinTime;
+  // If meta exclusion empties the catalog, fall back so slots still fill.
+  const candidatePool = pool.length > 0 ? pool : withinTime;
 
   for (let i = 0; i < count; i++) {
     if (result[i]) continue;
 
     const pickedSoFar = dinnersFromIds(allDinners, result);
     const fresh = rankDinners(
-      withinTime.filter(
+      candidatePool.filter(
         (d) => !avoidIds.has(d.id) && !usedIds.has(d.id) && !hardAvoid.has(d.id)
       ),
       preferences,
@@ -205,7 +221,7 @@ export function pickDinners(
     );
     // Soft-avoid fallback: allow recent meals, but still skip hard-avoided currents.
     const softFallback = rankDinners(
-      withinTime.filter((d) => !usedIds.has(d.id) && !hardAvoid.has(d.id)),
+      candidatePool.filter((d) => !usedIds.has(d.id) && !hardAvoid.has(d.id)),
       preferences,
       avoidIds,
       monthIndex,
@@ -214,7 +230,7 @@ export function pickDinners(
     );
     // Last resort only when hard-avoid would leave the slot empty.
     const lastResort = rankDinners(
-      withinTime.filter((d) => !usedIds.has(d.id)),
+      candidatePool.filter((d) => !usedIds.has(d.id)),
       preferences,
       avoidIds,
       monthIndex,
@@ -237,7 +253,7 @@ export function pickDinners(
   ensureMinUnlockedChanges(
     result,
     locked,
-    allDinners,
+    candidatePool,
     maxCookMinutes,
     avoidIds,
     preferences,

@@ -238,6 +238,7 @@ async function buildPlan(
           servedIds: servedDinnerIds(history),
           previousUnlockedIds,
           minUnlockedChanges: Math.min(unlockedDinnerCount, 2),
+          excludeMetaMeals: true,
         }
       : undefined
   );
