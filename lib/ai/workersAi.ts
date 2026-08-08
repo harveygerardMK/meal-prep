@@ -2,10 +2,11 @@ import "server-only";
 
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { parseJsonFromModel } from "./parseJson";
+import { responseText } from "./responseText";
 
-// llama-3.1-8b-instruct was deprecated 2026-05-30. Use Cloudflare's recommended
-// replacement for instruction-following JSON tasks.
-export const WORKERS_AI_TEXT_MODEL = "@cf/zai-org/glm-4.7-flash" as const;
+// Non-fast llama-3.1-8b-instruct was deprecated 2026-05-30; -fast remains active
+// and keeps the classic Workers AI `{ response }` shape for reliable JSON invent.
+export const WORKERS_AI_TEXT_MODEL = "@cf/meta/llama-3.1-8b-instruct-fast" as const;
 
 export class AiUnavailableError extends Error {
   constructor(message = "Workers AI is not available") {
@@ -34,26 +35,6 @@ async function getAiBinding(): Promise<AiBinding | null> {
   }
 }
 
-function responseText(result: unknown): string {
-  if (typeof result === "string") return result;
-  if (result && typeof result === "object") {
-    const record = result as Record<string, unknown>;
-    if (typeof record.response === "string") return record.response;
-    if (typeof record.text === "string") return record.text;
-    if (Array.isArray(record.result)) {
-      const parts = record.result
-        .map((part) =>
-          part && typeof part === "object" && "response" in part
-            ? String((part as { response: unknown }).response)
-            : ""
-        )
-        .filter(Boolean);
-      if (parts.length) return parts.join("");
-    }
-  }
-  throw new Error("AI returned an empty response");
-}
-
 /**
  * Run a chat prompt on Workers AI and parse the reply as JSON.
  * Throws AiUnavailableError when the binding is missing (local/tests without AI).
@@ -80,3 +61,5 @@ export async function runJsonPrompt<T>(
 
   return parseJsonFromModel<T>(responseText(result));
 }
+
+export { responseText };

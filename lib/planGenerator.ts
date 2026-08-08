@@ -15,6 +15,8 @@ import { planMonthlyWildcard } from "./planning/wildcard";
 import {
   nextRegenerateSeenDinnerIds,
   regenerateHardAvoidIds,
+  trimHardAvoidForPool,
+  unlockedRecipeIds,
 } from "./planning/regenerateSeen";
 import {
   listPendingForWeek,
@@ -183,18 +185,28 @@ async function buildPlan(
   // On regenerate, hard-avoid current unlocked meals AND earlier same-week picks
   // so rapid regenerates cannot oscillate between two complementary sets.
   const existingWeek = history.weeks.find((w) => w.weekOf === weekOf);
-  const hardAvoidDinners = opts?.avoidCurrentUnlocked
-    ? regenerateHardAvoidIds(existingWeek, locks)
-    : new Set<string>();
   const previousUnlockedIds: string[] = [];
+  let hardAvoidDinners = new Set<string>();
+  /** When the avoid pool is exhausted we reset seen history to current unlocked only. */
+  let regenerateSeenBase = existingWeek?.regenerateSeenDinnerIds;
   if (opts?.avoidCurrentUnlocked && existingWeek) {
     existingWeek.dinners.forEach((slot, index) => {
       previousUnlockedIds[index] = "";
       if (slot.type === "recipe" && !locks.dinners[index]) {
-        avoidDinners.add(slot.recipeId);
         previousUnlockedIds[index] = slot.recipeId;
       }
     });
+    const currentUnlocked = unlockedRecipeIds(existingWeek.dinners, locks);
+    const fullAvoid = regenerateHardAvoidIds(existingWeek, locks);
+    hardAvoidDinners = trimHardAvoidForPool(
+      fullAvoid,
+      recipes.dinners.filter((d) => d.cookMinutes <= settings.maxCookMinutes).length,
+      settings.dinnersPerWeek,
+      currentUnlocked
+    );
+    if (hardAvoidDinners.size < fullAvoid.size) {
+      regenerateSeenBase = [...hardAvoidDinners];
+    }
     for (const id of hardAvoidDinners) avoidDinners.add(id);
     if (!locks.girlLunch) avoidGirl.add(existingWeek.girlLunch);
     if (!locks.boyLunch) avoidBoy.add(existingWeek.boyLunch);
@@ -271,7 +283,13 @@ async function buildPlan(
   };
 
   const regenerateSeenDinnerIds = opts?.avoidCurrentUnlocked
-    ? nextRegenerateSeenDinnerIds(existingWeek, locks, dinnerIds)
+    ? nextRegenerateSeenDinnerIds(
+        existingWeek
+          ? { ...existingWeek, regenerateSeenDinnerIds: regenerateSeenBase }
+          : existingWeek,
+        locks,
+        dinnerIds
+      )
     : existingWeek?.regenerateSeenDinnerIds;
 
   const plan = clearConfirmation({

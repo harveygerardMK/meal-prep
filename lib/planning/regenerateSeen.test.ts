@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   nextRegenerateSeenDinnerIds,
   regenerateHardAvoidIds,
+  trimHardAvoidForPool,
   unlockedRecipeIds,
 } from "./regenerateSeen";
 import type { WeekPlan } from "@/lib/types";
@@ -87,6 +88,19 @@ describe("nextRegenerateSeenDinnerIds", () => {
       "k",
       "l",
     ]);
+  });
+});
+
+describe("trimHardAvoidForPool", () => {
+  it("keeps only current unlocked when the avoid set leaves too few fresh meals", () => {
+    const hard = new Set(["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"]);
+    const trimmed = trimHardAvoidForPool(hard, 12, 4, ["i", "j"]);
+    expect([...trimmed].sort()).toEqual(["i", "j"]);
+  });
+
+  it("leaves the avoid set alone when plenty of fresh meals remain", () => {
+    const hard = new Set(["a", "b"]);
+    expect(trimHardAvoidForPool(hard, 40, 4, ["a", "b"])).toBe(hard);
   });
 });
 

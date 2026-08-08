@@ -30,6 +30,22 @@ export function regenerateHardAvoidIds(
   return ids;
 }
 
+/**
+ * When the avoid set has eaten most of the catalog, keep only the current
+ * unlocked meals so regenerate can explore again instead of last-resort
+ * reshuffling the same high-scoring leftovers.
+ */
+export function trimHardAvoidForPool(
+  hardAvoid: Set<string>,
+  catalogSize: number,
+  slotsNeeded: number,
+  currentUnlocked: string[]
+): Set<string> {
+  const minFresh = Math.max(slotsNeeded * 2, 8);
+  if (catalogSize - hardAvoid.size >= minFresh) return hardAvoid;
+  return new Set(currentUnlocked);
+}
+
 /** Merge previous seen + outgoing unlocked + newly picked recipe ids. */
 export function nextRegenerateSeenDinnerIds(
   existingWeek: WeekPlan | undefined,
