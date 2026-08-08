@@ -13,6 +13,10 @@ import { pickDinners, pickLunch } from "./planSelection";
 import { parseCatalogRecipeInput, recipeToPlannerViews, slugify } from "./recipes/recipeValidation";
 import { planMonthlyWildcard } from "./planning/wildcard";
 import {
+  nextRegenerateSeenDinnerIds,
+  regenerateHardAvoidIds,
+} from "./planning/regenerateSeen";
+import {
   listPendingForWeek,
   markQueueConsumed,
 } from "./repositories/queueRepository";
@@ -43,6 +47,7 @@ export class PlanNotFoundError extends Error {
 export type RegeneratePlanResult = ResolvedWeekPlan & {
   aiDinnerName?: string;
   aiDinnerFailed?: boolean;
+  aiDinnerError?: string;
 };
 
 export function withConfirmationDefaults(
@@ -174,19 +179,22 @@ async function buildPlan(
   const avoidGirl = recentLunchIds(history, weekOf, settings.noRepeatWeeks, "girlLunch");
   const avoidBoy = recentLunchIds(history, weekOf, settings.noRepeatWeeks, "boyLunch");
 
-  // On regenerate, hard-avoid unlocked meals already on this week (fallback only if needed).
+  // On regenerate, hard-avoid current unlocked meals AND earlier same-week picks
+  // so rapid regenerates cannot oscillate between two complementary sets.
   const existingWeek = history.weeks.find((w) => w.weekOf === weekOf);
-  const hardAvoidDinners = new Set<string>();
+  const hardAvoidDinners = opts?.avoidCurrentUnlocked
+    ? regenerateHardAvoidIds(existingWeek, locks)
+    : new Set<string>();
   const previousUnlockedIds: string[] = [];
   if (opts?.avoidCurrentUnlocked && existingWeek) {
     existingWeek.dinners.forEach((slot, index) => {
       previousUnlockedIds[index] = "";
       if (slot.type === "recipe" && !locks.dinners[index]) {
         avoidDinners.add(slot.recipeId);
-        hardAvoidDinners.add(slot.recipeId);
         previousUnlockedIds[index] = slot.recipeId;
       }
     });
+    for (const id of hardAvoidDinners) avoidDinners.add(id);
     if (!locks.girlLunch) avoidGirl.add(existingWeek.girlLunch);
     if (!locks.boyLunch) avoidBoy.add(existingWeek.boyLunch);
   }
@@ -261,6 +269,10 @@ async function buildPlan(
     boyLunch,
   };
 
+  const regenerateSeenDinnerIds = opts?.avoidCurrentUnlocked
+    ? nextRegenerateSeenDinnerIds(existingWeek, locks, dinnerIds)
+    : existingWeek?.regenerateSeenDinnerIds;
+
   const plan = clearConfirmation({
     weekOf,
     dinners,
@@ -270,6 +282,9 @@ async function buildPlan(
     preferences,
     // Keep household extras across regenerate / rebuild.
     miscGrocery: existingWeek?.miscGrocery ?? [],
+    ...(regenerateSeenDinnerIds
+      ? { regenerateSeenDinnerIds }
+      : {}),
   });
   await upsertWeekPlan(plan);
   if (wildcardState.lastWildcardMonth !== wildcard.nextState.lastWildcardMonth) {
@@ -389,7 +404,12 @@ export async function injectAiDinnerIntoPlan(
   plan: WeekPlan,
   locks: Locks,
   preferences: WeekPreferences
-): Promise<{ plan: WeekPlan; aiDinnerName?: string; aiDinnerFailed?: boolean }> {
+): Promise<{
+  plan: WeekPlan;
+  aiDinnerName?: string;
+  aiDinnerFailed?: boolean;
+  aiDinnerError?: string;
+}> {
   const unlockedIndex = plan.dinners.findIndex((_, index) => locks.dinners[index] == null);
   if (unlockedIndex < 0) {
     return { plan };
@@ -411,6 +431,10 @@ export async function injectAiDinnerIntoPlan(
       continue;
     }
     const recipe = dinnerById.get(slot.recipeId);
+    if (recipe) avoidNames.add(recipe.name);
+  }
+  for (const id of plan.regenerateSeenDinnerIds ?? []) {
+    const recipe = dinnerById.get(id);
     if (recipe) avoidNames.add(recipe.name);
   }
   for (const week of recentWeeks(history, plan.weekOf, settings.noRepeatWeeks)) {
@@ -459,11 +483,19 @@ export async function injectAiDinnerIntoPlan(
         ? ({ type: "recipe", recipeId: recipe.id } as DinnerSlot)
         : slot
     );
-    const nextPlan = clearConfirmation({ ...plan, dinners });
+    const regenerateSeenDinnerIds = [
+      ...new Set([...(plan.regenerateSeenDinnerIds ?? []), recipe.id]),
+    ].sort();
+    const nextPlan = clearConfirmation({
+      ...plan,
+      dinners,
+      regenerateSeenDinnerIds,
+    });
     await upsertWeekPlan(nextPlan);
     return { plan: nextPlan, aiDinnerName: recipe.name };
-  } catch {
-    return { plan, aiDinnerFailed: true };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "AI dinner invent failed";
+    return { plan, aiDinnerFailed: true, aiDinnerError: message };
   }
 }
 
@@ -486,6 +518,7 @@ export async function regenerateCurrentPlan(
     ...resolved,
     ...(withAi.aiDinnerName ? { aiDinnerName: withAi.aiDinnerName } : {}),
     ...(withAi.aiDinnerFailed ? { aiDinnerFailed: true } : {}),
+    ...(withAi.aiDinnerError ? { aiDinnerError: withAi.aiDinnerError } : {}),
   };
 }
 

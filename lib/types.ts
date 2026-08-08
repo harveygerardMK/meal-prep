@@ -167,6 +167,11 @@ export type WeekPlan = {
   miscGrocery?: MiscGroceryItem[];
   confirmed?: boolean;
   confirmedAt?: string;
+  /**
+   * Catalog dinner ids already shown during regenerates this week.
+   * Hard-avoided on later regenerates so the week cannot oscillate A↔B.
+   */
+  regenerateSeenDinnerIds?: string[];
 };
 
 export type History = {

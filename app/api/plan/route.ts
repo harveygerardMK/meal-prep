@@ -86,6 +86,7 @@ export async function POST(req: NextRequest) {
       groceryList,
       ...(plan.aiDinnerName ? { aiDinnerName: plan.aiDinnerName } : {}),
       ...(plan.aiDinnerFailed ? { aiDinnerFailed: true } : {}),
+      ...(plan.aiDinnerError ? { aiDinnerError: plan.aiDinnerError } : {}),
     });
   } catch (error) {
     return errorResponse(error);

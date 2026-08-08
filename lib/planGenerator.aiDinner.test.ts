@@ -139,6 +139,7 @@ describe("injectAiDinnerIntoPlan", () => {
     const result = await injectAiDinnerIntoPlan(plan, plan.locks, plan.preferences!);
 
     expect(result.aiDinnerFailed).toBe(true);
+    expect(result.aiDinnerError).toBe("AI down");
     expect(result.plan.dinners[1]).toEqual({ type: "recipe", recipeId: "beef-a" });
     expect(saveCatalogRecipe).not.toHaveBeenCalled();
   });

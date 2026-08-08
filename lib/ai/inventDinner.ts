@@ -67,8 +67,10 @@ export async function inventDinnerForWeek(input: {
   preferences: WeekPreferences;
 }): Promise<InventedDinnerDraft> {
   const raw = await runJsonPrompt<unknown>(inventDinnerPrompt(input), {
-    system: "You are a practical home-cooking meal planner. Reply with JSON only.",
-    maxTokens: 1400,
+    system:
+      "You are a practical home-cooking meal planner. Reply with a single JSON object only — no markdown fences, no commentary.",
+    // Longer invent prompt + full recipe JSON needs headroom on 8B models.
+    maxTokens: 2200,
   });
   return validateInventedDinner(raw, input.maxCookMinutes);
 }

@@ -19,6 +19,7 @@ type PlanResponse = {
   groceryList: GrocerySection[];
   aiDinnerName?: string;
   aiDinnerFailed?: boolean;
+  aiDinnerError?: string;
 };
 
 export default function Home() {
@@ -139,11 +140,15 @@ export default function Home() {
         setStatus(`Plan updated — added AI suggestion: ${next.aiDinnerName}.`);
       } else if (next.aiDinnerFailed && (dinnersChanged || lunchesChanged)) {
         setStatus(
-          "Plan updated with different catalog meals, but AI suggestion was unavailable."
+          next.aiDinnerError
+            ? `Plan updated with different catalog meals, but AI suggestion failed (${next.aiDinnerError}).`
+            : "Plan updated with different catalog meals, but AI suggestion was unavailable."
         );
       } else if (next.aiDinnerFailed) {
         setStatus(
-          "AI suggestion was unavailable, and no different catalog meals fit your current settings."
+          next.aiDinnerError
+            ? `AI suggestion failed (${next.aiDinnerError}), and no different catalog meals fit your current settings.`
+            : "AI suggestion was unavailable, and no different catalog meals fit your current settings."
         );
       } else if (dinnersChanged || lunchesChanged) {
         setStatus("Plan updated — unlocked meals were replaced with different options.");
